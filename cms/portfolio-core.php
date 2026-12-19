@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Portfolio Core
  * Description: WordPress headless per il portfolio Astro: Progetti, Servizi, Pagine servizi, contenuti della Home, campi, REST API, redirect del front-end, rebuild su GitHub e form contatti.
- * Version:     1.23.1
+ * Version:     1.24.0
  *
  * Va in wp-content/mu-plugins/. Configurazione in wp-config.php (nessun dominio scritto qui):
  *
@@ -2560,7 +2560,7 @@ function portfolio_blog_opzioni() {
 		'modello_immagine'=> 'gemini-3.1-flash-image',
 		'avvisa'          => 1,
 		'immagine'        => 'grafica',
-		'immagine_base'   => 0,
+		'immagine_base'   => '',
 	) );
 }
 
@@ -2754,40 +2754,87 @@ function portfolio_blog_testo( $argomento ) {
 	return $a;
 }
 
+/** Alone di luce morbido (sfumatura radiale senza scalini): disegnato in piccolo e ingrandito. */
+function portfolio_copertina_alone( $im, $cx, $cy, $rx, $ry, $col, $forza ) {
+	$n = 64;
+	$g = imagecreatetruecolor( $n, $n );
+	imagealphablending( $g, false );
+	imagesavealpha( $g, true );
+	for ( $y = 0; $y < $n; $y++ ) {
+		for ( $x = 0; $x < $n; $x++ ) {
+			$d = sqrt( ( ( $x + 0.5 ) / $n * 2 - 1 ) ** 2 + ( ( $y + 0.5 ) / $n * 2 - 1 ) ** 2 );
+			$k = max( 0, 1 - $d );
+			$k = $k * $k * $forza;
+			imagesetpixel( $g, $x, $y, imagecolorallocatealpha( $g, $col[0], $col[1], $col[2], (int) round( 127 - 127 * $k ) ) );
+		}
+	}
+	imagealphablending( $im, true );
+	imagecopyresampled( $im, $g, (int) ( $cx - $rx ), (int) ( $cy - $ry ), 0, 0, (int) ( $rx * 2 ), (int) ( $ry * 2 ), $n, $n );
+	imagedestroy( $g );
+}
+
 function portfolio_copertina_png( $titolo, $etichetta, $bold, $medium, $seme, $base = '' ) {
 	$w = 1600; $h = 900;
 	mt_srand( crc32( $seme ) );
-	// Immagine di base scelta in Blog automatico: ritagliata a 16:9 (dal centro), con un velo scuro dove va il testo.
+	// Tavolozze nei colori del sito: ogni copertina ne usa una diversa.
+	$tavolozze = array(
+		array( array( 97, 9, 250 ), array( 229, 0, 255 ), array( 80, 0, 244 ) ),
+		array( array( 160, 105, 255 ), array( 97, 9, 250 ), array( 40, 20, 140 ) ),
+		array( array( 229, 0, 255 ), array( 240, 138, 255 ), array( 97, 9, 250 ) ),
+		array( array( 60, 40, 255 ), array( 0, 150, 255 ), array( 160, 105, 255 ) ),
+		array( array( 169, 0, 206 ), array( 255, 60, 170 ), array( 80, 0, 244 ) ),
+		array( array( 97, 9, 250 ), array( 20, 200, 230 ), array( 229, 0, 255 ) ),
+	);
+	$tav = $tavolozze[ mt_rand( 0, count( $tavolozze ) - 1 ) ];
+
+	// Immagine di base: ogni volta un'inquadratura diversa (zoom e punto di taglio), a volte specchiata, con una velatura di colore.
 	$foto = $base && is_readable( $base ) ? @imagecreatefromstring( (string) file_get_contents( $base ) ) : false; // phpcs:ignore
 	if ( $foto ) {
 		$fw = imagesx( $foto ); $fh = imagesy( $foto );
-		$scala = max( $w / $fw, $h / $fh );
-		$sw = (int) round( $w / $scala ); $sh = (int) round( $h / $scala );
+		$scala = max( $w / $fw, $h / $fh ) * ( 1 + mt_rand( 0, 40 ) / 100 );
+		$sw = (int) min( $fw, round( $w / $scala ) ); $sh = (int) min( $fh, round( $h / $scala ) );
+		$sx = mt_rand( 0, max( 0, $fw - $sw ) ); $sy = mt_rand( 0, max( 0, $fh - $sh ) );
 		$im = imagecreatetruecolor( $w, $h );
-		imagecopyresampled( $im, $foto, 0, 0, (int) ( ( $fw - $sw ) / 2 ), (int) ( ( $fh - $sh ) / 2 ), $w, $h, $sw, $sh );
+		imagecopyresampled( $im, $foto, 0, 0, $sx, $sy, $w, $h, $sw, $sh );
 		imagedestroy( $foto );
+		if ( mt_rand( 0, 1 ) && function_exists( 'imageflip' ) ) {
+			imageflip( $im, IMG_FLIP_HORIZONTAL );
+		}
 		imagealphablending( $im, true );
+		// velatura di colore della tavolozza e una macchia di luce in un punto a caso
+		$c = $tav[ mt_rand( 0, 2 ) ];
+		imagefilledrectangle( $im, 0, 0, $w, $h, imagecolorallocatealpha( $im, $c[0], $c[1], $c[2], mt_rand( 96, 112 ) ) );
+		portfolio_copertina_alone( $im, mt_rand( (int) ( $w * 0.55 ), $w ), mt_rand( 0, $h ), mt_rand( 350, 600 ), mt_rand( 280, 480 ), $tav[ mt_rand( 0, 2 ) ], 0.55 );
 		for ( $x = 0; $x < $w; $x += 4 ) {
 			$a = (int) max( 0, min( 127, 127 - ( 1 - $x / ( $w * 0.85 ) ) * 115 ) );
 			imagefilledrectangle( $im, $x, 0, $x + 3, $h, imagecolorallocatealpha( $im, 8, 8, 12, $a ) );
 		}
-		imagefilledrectangle( $im, 0, 0, $w, $h, imagecolorallocatealpha( $im, 8, 8, 12, 95 ) );
+		imagefilledrectangle( $im, 0, 0, $w, $h, imagecolorallocatealpha( $im, 8, 8, 12, 100 ) );
 		return portfolio_copertina_testo( $im, $titolo, $etichetta, $bold, $medium );
 	}
-	// Sfondo: macchie di luce viola e fucsia disegnate in piccolo e ingrandite (sfumature morbide).
+
+	// Sfondo spaziale: da 3 a 5 macchie di luce in posizioni, misure e colori diversi, disegnate in piccolo e ingrandite.
 	$pw = 160; $ph = 90;
 	$p = imagecreatetruecolor( $pw, $ph );
-	$macchie = array(
-		array( mt_rand( 95, 150 ), mt_rand( -10, 40 ), mt_rand( 55, 80 ), array( 97, 9, 250 ) ),
-		array( mt_rand( 110, 165 ), mt_rand( 50, 100 ), mt_rand( 40, 65 ), array( 229, 0, 255 ) ),
-		array( mt_rand( -20, 30 ), mt_rand( 60, 100 ), mt_rand( 35, 55 ), array( 80, 0, 244 ) ),
-	);
+	$macchie = array();
+	$quante  = mt_rand( 3, 5 );
+	for ( $i = 0; $i < $quante; $i++ ) {
+		// la prima sta sempre a destra (a sinistra c'è il testo), le altre ovunque
+		$macchie[] = array(
+			$i === 0 ? mt_rand( 95, 170 ) : mt_rand( -20, 175 ),
+			mt_rand( -20, 110 ),
+			mt_rand( 25, 80 ),
+			$tav[ $i % 3 ],
+			mt_rand( 45, 85 ) / 100,
+			mt_rand( 70, 140 ) / 100, // schiacciata o allungata
+		);
+	}
 	for ( $y = 0; $y < $ph; $y++ ) {
 		for ( $x = 0; $x < $pw; $x++ ) {
 			$c = array( 10, 10, 14 );
 			foreach ( $macchie as $m ) {
-				$d = sqrt( ( $x - $m[0] ) ** 2 + ( ( $y - $m[1] ) * 1.2 ) ** 2 ) / $m[2];
-				$k = max( 0, 1 - $d ); $k = $k * $k * 0.75;
+				$d = sqrt( ( $x - $m[0] ) ** 2 + ( ( $y - $m[1] ) * $m[5] ) ** 2 ) / $m[2];
+				$k = max( 0, 1 - $d ); $k = $k * $k * $m[4];
 				for ( $i = 0; $i < 3; $i++ ) { $c[ $i ] += ( $m[3][ $i ] - $c[ $i ] ) * $k; }
 			}
 			imagesetpixel( $p, $x, $y, imagecolorallocate( $p, (int) $c[0], (int) $c[1], (int) $c[2] ) );
@@ -2802,17 +2849,59 @@ function portfolio_copertina_png( $titolo, $etichetta, $bold, $medium, $seme, $b
 		$a = (int) max( 0, min( 127, 127 - ( 1 - $x / ( $w * 0.75 ) ) * 90 ) );
 		imagefilledrectangle( $im, $x, 0, $x + 3, $h, imagecolorallocatealpha( $im, 8, 8, 12, $a ) );
 	}
-	// Stelle.
-	for ( $i = 0; $i < 140; $i++ ) {
+	// Stelle, in quantità diversa ogni volta.
+	$stelle = mt_rand( 90, 260 );
+	for ( $i = 0; $i < $stelle; $i++ ) {
 		$r = mt_rand( 1, 100 ) > 92 ? 2 : 1;
 		imagefilledellipse( $im, mt_rand( 0, $w ), mt_rand( 0, $h ), $r * 2, $r * 2, imagecolorallocatealpha( $im, 255, 255, 255, mt_rand( 30, 100 ) ) );
 	}
-	// Anelli di un pianeta in basso a destra.
-	$cx = 1330 + mt_rand( -60, 60 ); $cy = 640 + mt_rand( -60, 60 );
+	// Un elemento diverso a destra: pianeta con anelli, luna a falce, due pianeti, cometa o nessuno.
 	imagesetthickness( $im, 3 );
-	imagefilledellipse( $im, $cx, $cy, 230, 230, imagecolorallocatealpha( $im, 244, 240, 255, 112 ) );
-	imageellipse( $im, $cx, $cy, 230, 230, imagecolorallocatealpha( $im, 244, 240, 255, 60 ) );
-	imagearc( $im, $cx, $cy, 420, 110, 160, 380, imagecolorallocatealpha( $im, 240, 138, 255, 40 ) );
+	$cx = mt_rand( 1150, 1450 ); $cy = mt_rand( 200, 700 ); $d = mt_rand( 140, 320 );
+	$chiaro = imagecolorallocatealpha( $im, 244, 240, 255, 112 );
+	$bordo  = imagecolorallocatealpha( $im, 244, 240, 255, 60 );
+	$acc    = $tav[1];
+	$anello = imagecolorallocatealpha( $im, $acc[0], $acc[1], $acc[2], 40 );
+	switch ( mt_rand( 0, 4 ) ) {
+		case 0: // pianeta con anelli
+			imagefilledellipse( $im, $cx, $cy, $d, $d, $chiaro );
+			imageellipse( $im, $cx, $cy, $d, $d, $bordo );
+			imagearc( $im, $cx, $cy, (int) ( $d * 1.85 ), (int) ( $d * 0.48 ), 160, 380, $anello );
+			break;
+		case 1: // luna a falce: i punti del primo cerchio che restano fuori dal secondo
+			$r  = $d / 2;
+			$ox = $d * 0.3; $oy = -$d * 0.12;
+			$luce = imagecolorallocatealpha( $im, 244, 240, 255, 70 );
+			for ( $y = (int) -$r; $y <= $r; $y++ ) {
+				for ( $x = (int) -$r; $x <= $r; $x++ ) {
+					if ( $x * $x + $y * $y <= $r * $r && ( $x - $ox ) ** 2 + ( $y - $oy ) ** 2 > $r * $r ) {
+						imagesetpixel( $im, $cx + $x, $cy + $y, $luce );
+					}
+				}
+			}
+			portfolio_copertina_alone( $im, $cx - (int) ( $d * 0.2 ), $cy, $d, $d, array( 244, 240, 255 ), 0.12 );
+			break;
+		case 2: // due pianeti
+			imagefilledellipse( $im, $cx, $cy, $d, $d, $chiaro );
+			imageellipse( $im, $cx, $cy, $d, $d, $bordo );
+			$d2 = (int) ( $d * mt_rand( 25, 45 ) / 100 );
+			$x2 = $cx - (int) ( $d * 0.9 ); $y2 = $cy + mt_rand( -1, 1 ) * (int) ( $d * 0.7 );
+			imagefilledellipse( $im, $x2, $y2, $d2, $d2, imagecolorallocatealpha( $im, $acc[0], $acc[1], $acc[2], 70 ) );
+			break;
+		case 3: // cometa
+			// la testa a sinistra, la coda verso l'alto a destra: non passa mai sopra al testo
+			$len = mt_rand( 260, 420 );
+			$cx  = mt_rand( 1120, 1250 );
+			for ( $i = 0; $i < $len; $i += 3 ) {
+				$alpha = (int) min( 127, 40 + $i / $len * 87 );
+				$sz    = max( 2, (int) ( 12 - $i / $len * 10 ) );
+				imagefilledellipse( $im, $cx + $i, $cy - (int) ( $i * 0.45 ), $sz, $sz, imagecolorallocatealpha( $im, 240, 200, 255, $alpha ) );
+			}
+			imagefilledellipse( $im, $cx, $cy, 14, 14, imagecolorallocatealpha( $im, 255, 255, 255, 10 ) );
+			break;
+		default: // solo luce: un alone in più
+			portfolio_copertina_alone( $im, $cx, $cy, $d * 1.4, $d * 1.4, $acc, 0.5 );
+	}
 	return portfolio_copertina_testo( $im, $titolo, $etichetta, $bold, $medium );
 }
 
@@ -2865,6 +2954,12 @@ function portfolio_copertina_font( $peso ) {
 	return $file;
 }
 
+/** Immagini di base scelte in Blog automatico (ID allegati), nell'ordine in cui usarle. */
+function portfolio_copertina_basi() {
+	$v = (string) portfolio_blog_opzioni()['immagine_base'];
+	return array_values( array_filter( array_map( 'absint', explode( ',', $v ) ), 'wp_attachment_is_image' ) );
+}
+
 /** Copertina grafica gratuita (senza AI): sfondo spaziale nei colori del sito con il titolo dell'articolo. */
 function portfolio_blog_copertina_grafica( $articolo, $post_id ) {
 	if ( ! function_exists( 'imagettftext' ) ) {
@@ -2876,8 +2971,12 @@ function portfolio_blog_copertina_grafica( $articolo, $post_id ) {
 		return new WP_Error( 'portfolio_copertina', 'Font della copertina non scaricato.' );
 	}
 	$tag  = (array) ( $articolo['tag'] ?? array() );
-	$base = (int) portfolio_blog_opzioni()['immagine_base'];
-	$png  = portfolio_copertina_png( $articolo['titolo'], 'Blog' . ( $tag ? ' · ' . $tag[0] : '' ), $bold, $medium, $articolo['titolo'], $base ? (string) get_attached_file( $base ) : '' );
+	// Ogni copertina ha un numero progressivo: decide l'immagine di base (a rotazione) e rende diverso tutto il resto.
+	$n    = (int) get_option( 'portfolio_copertine_create', 0 );
+	update_option( 'portfolio_copertine_create', $n + 1, false );
+	$basi = portfolio_copertina_basi();
+	$base = $basi ? (string) get_attached_file( $basi[ $n % count( $basi ) ] ) : '';
+	$png  = portfolio_copertina_png( $articolo['titolo'], 'Blog' . ( $tag ? ' · ' . $tag[0] : '' ), $bold, $medium, $articolo['titolo'] . '|' . $n . '|' . wp_generate_password( 8, false ), $base );
 	return portfolio_blog_allega( base64_encode( $png ), 'image/png', $articolo, $post_id, sanitize_text_field( $articolo['titolo'] ) );
 }
 
@@ -3092,7 +3191,7 @@ add_action( 'admin_post_portfolio_blog_salva', function () {
 		'modello_immagine' => sanitize_text_field( $in['modello_immagine'] ?? '' ) ?: $def['modello_immagine'],
 		'avvisa'           => empty( $in['avvisa'] ) ? 0 : 1,
 		'immagine'         => ( $in['immagine'] ?? '' ) === 'gemini' ? 'gemini' : 'grafica',
-		'immagine_base'    => wp_attachment_is_image( (int) ( $in['immagine_base'] ?? 0 ) ) ? (int) $in['immagine_base'] : 0,
+		'immagine_base'    => implode( ',', array_filter( array_map( 'absint', explode( ',', (string) ( $in['immagine_base'] ?? '' ) ) ), 'wp_attachment_is_image' ) ),
 	);
 	update_option( 'portfolio_blog', $o );
 	portfolio_blog_pianifica();
@@ -3149,27 +3248,32 @@ function portfolio_blog_pagina() {
 					<label><input type="radio" name="immagine" value="gemini" <?php checked( $o['immagine'], 'gemini' ); ?>> Illustrazione creata da Gemini (serve la fatturazione attiva o i crediti Google Cloud)</label>
 					<p class="description">Se Gemini non riesce a creare l'immagine si usa la copertina grafica.</p></td></tr>
 				<tr><th scope="row">Immagine di base</th><td>
-					<input type="hidden" name="immagine_base" id="pb-base" value="<?php echo esc_attr( $o['immagine_base'] ); ?>">
-					<div id="pb-base-anteprima" style="margin-bottom:8px"><?php echo $o['immagine_base'] ? wp_get_attachment_image( $o['immagine_base'], 'medium', false, array( 'style' => 'max-width:320px;height:auto;border-radius:6px' ) ) : ''; ?></div>
-					<button type="button" class="button" id="pb-base-scegli">Scegli immagine</button>
-					<button type="button" class="button-link" id="pb-base-togli" <?php echo $o['immagine_base'] ? '' : 'hidden'; ?>>Togli</button>
-					<p class="description">Facoltativa. La copertina grafica usa questa immagine come sfondo, con un velo scuro e il titolo sopra. Va bene una 1600×900 o più grande: viene ritagliata a 16:9 dal centro. Senza immagine si usa lo sfondo spaziale.</p>
+					<?php $basi = portfolio_copertina_basi(); ?>
+					<input type="hidden" name="immagine_base" id="pb-base" value="<?php echo esc_attr( implode( ',', $basi ) ); ?>">
+					<div id="pb-base-anteprima" style="margin-bottom:8px;display:flex;flex-wrap:wrap;gap:8px"><?php foreach ( $basi as $b ) { echo wp_get_attachment_image( $b, 'thumbnail', false, array( 'style' => 'width:120px;height:68px;object-fit:cover;border-radius:6px' ) ); } ?></div>
+					<button type="button" class="button" id="pb-base-scegli">Scegli immagini</button>
+					<button type="button" class="button-link" id="pb-base-togli" <?php echo $basi ? '' : 'hidden'; ?>>Togli tutte</button>
+					<p class="description">Facoltative, puoi sceglierne quante vuoi (tieni premuto Ctrl o Cmd per selezionarne più di una). Ogni copertina usa la prossima immagine dell'elenco, a rotazione, con un taglio, un'inquadratura e una sfumatura di colore diversi: così non escono mai due copertine uguali. Vanno bene immagini 1600×900 o più grandi. Senza immagini si usa lo sfondo spaziale, anche quello diverso ogni volta.</p>
 					<script>
 						jQuery( function ( $ ) {
 							var cornice;
 							$( '#pb-base-scegli' ).on( 'click', function () {
-								cornice = cornice || wp.media( { title: 'Immagine di base delle copertine', library: { type: 'image' }, multiple: false, button: { text: 'Usa questa immagine' } } );
+								cornice = cornice || wp.media( { title: 'Immagini di base delle copertine', library: { type: 'image' }, multiple: true, button: { text: 'Usa queste immagini' } } );
 								cornice.off( 'select' ).on( 'select', function () {
-									var a = cornice.state().get( 'selection' ).first().toJSON();
-									$( '#pb-base' ).val( a.id );
-									var u = ( a.sizes && a.sizes.medium ? a.sizes.medium.url : a.url );
-									$( '#pb-base-anteprima' ).html( $( '<img>' ).attr( 'src', u ).css( { maxWidth: '320px', height: 'auto', borderRadius: '6px' } ) );
-									$( '#pb-base-togli' ).prop( 'hidden', false );
+									var ids = [], box = $( '#pb-base-anteprima' ).empty();
+									cornice.state().get( 'selection' ).each( function ( m ) {
+										var a = m.toJSON();
+										ids.push( a.id );
+										var u = ( a.sizes && a.sizes.thumbnail ? a.sizes.thumbnail.url : a.url );
+										box.append( $( '<img>' ).attr( 'src', u ).css( { width: '120px', height: '68px', objectFit: 'cover', borderRadius: '6px' } ) );
+									} );
+									$( '#pb-base' ).val( ids.join( ',' ) );
+									$( '#pb-base-togli' ).prop( 'hidden', ! ids.length );
 								} );
 								cornice.open();
 							} );
 							$( '#pb-base-togli' ).on( 'click', function () {
-								$( '#pb-base' ).val( 0 );
+								$( '#pb-base' ).val( '' );
 								$( '#pb-base-anteprima' ).empty();
 								$( this ).prop( 'hidden', true );
 							} );
