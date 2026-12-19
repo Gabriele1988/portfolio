@@ -55,7 +55,7 @@ const voci = g.email ? [...indice, { id: 'diritti', titolo: 'I tuoi diritti' }] 
               {diritti.map((d) => <li><a href={d.href}>{d.testo}</a></li>)}
             </ul>
             <p>
-              Se qualcosa non va, scrivimi: farò il possibile per risolvere. Hai comunque il diritto di proporre reclamo al
+              Se qualcosa non va, scrivimi: farò il possibile per risolvere. Hai comunque il diritto di proporre reclamo al{" "}
               <a href="https://www.garanteprivacy.it/" target="_blank" rel="noopener">Garante per la protezione dei dati personali</a>.
             </p>
             <p><a class="btn" href={`mailto:${g.email}`}>Contattami</a></p>

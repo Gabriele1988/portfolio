@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Portfolio Core
  * Description: WordPress headless per il portfolio Astro: Progetti, Servizi, Pagine servizi, contenuti della Home, campi, REST API, redirect del front-end, rebuild su GitHub e form contatti.
- * Version:     1.24.0
+ * Version:     1.25.0
  *
  * Va in wp-content/mu-plugins/. Configurazione in wp-config.php (nessun dominio scritto qui):
  *
@@ -2977,7 +2977,11 @@ function portfolio_blog_copertina_grafica( $articolo, $post_id ) {
 	$basi = portfolio_copertina_basi();
 	$base = $basi ? (string) get_attached_file( $basi[ $n % count( $basi ) ] ) : '';
 	$png  = portfolio_copertina_png( $articolo['titolo'], 'Blog' . ( $tag ? ' · ' . $tag[0] : '' ), $bold, $medium, $articolo['titolo'] . '|' . $n . '|' . wp_generate_password( 8, false ), $base );
-	return portfolio_blog_allega( base64_encode( $png ), 'image/png', $articolo, $post_id, sanitize_text_field( $articolo['titolo'] ) );
+	$id   = portfolio_blog_allega( base64_encode( $png ), 'image/png', $articolo, $post_id, sanitize_text_field( $articolo['titolo'] ) );
+	if ( ! is_wp_error( $id ) ) {
+		update_post_meta( $id, '_portfolio_copertina_grafica', 1 ); // così si può rigenerare senza toccare le immagini scelte a mano
+	}
+	return $id;
 }
 
 /** Crea l'immagine con Gemini e la carica nella libreria media. Restituisce l'ID allegato o WP_Error. */
@@ -3216,7 +3220,7 @@ function portfolio_blog_pagina() {
 		<h1>Blog automatico</h1>
 		<?php if ( 'salvato' === $esito ) : ?><div class="notice notice-success is-dismissible"><p>Impostazioni salvate.</p></div><?php endif; ?>
 		<?php if ( 'generato' === $esito ) : ?><div class="notice notice-success is-dismissible"><p>Articolo creato. Lo trovi in cima al registro qui sotto.</p></div><?php endif; ?>
-		<?php if ( 'copertine' === $esito ) : ?><div class="notice notice-info is-dismissible"><p><?php echo esc_html( $log[0]['messaggio'] ?? '' ); ?></p></div><?php endif; ?>
+		<?php if ( in_array( $esito, array( 'copertine', 'rigenerate' ), true ) ) : ?><div class="notice notice-info is-dismissible"><p><?php echo esc_html( $log[0]['messaggio'] ?? '' ); ?></p></div><?php endif; ?>
 		<?php if ( 'email_ok' === $esito ) : ?><div class="notice notice-success is-dismissible"><p>Email di prova inviata a <?php echo esc_html( portfolio_blog_email_destinatario() ); ?>. Se tra qualche minuto non è arrivata, guarda nello spam: il server l'ha accettata, quindi il problema è nella consegna (di solito serve un SMTP, vedi sotto).</p></div><?php endif; ?>
 		<?php if ( 'email_ko' === $esito ) : ?><div class="notice notice-error is-dismissible"><p><?php echo esc_html( $log[0]['messaggio'] ?? '' ); ?></p></div><?php endif; ?>
 		<?php if ( 'errore' === $esito ) : ?><div class="notice notice-error is-dismissible"><p>Articolo non creato: <?php echo esc_html( $log[0]['messaggio'] ?? '' ); ?></p></div><?php endif; ?>
@@ -3304,6 +3308,13 @@ function portfolio_blog_pagina() {
 			<p>Gli articoli senza immagine in evidenza ricevono la copertina grafica quando li pubblichi. Con questo pulsante la crei subito per tutti, bozze comprese.</p>
 			<?php submit_button( 'Crea le copertine mancanti', 'secondary', 'copertine', false ); ?>
 		</form>
+		<h2>Rigenera le copertine</h2>
+		<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
+			<input type="hidden" name="action" value="portfolio_blog_rigenera_tutte">
+			<?php wp_nonce_field( 'portfolio_blog_rigenera_tutte' ); ?>
+			<p>Crea una nuova copertina grafica, diversa dalla precedente, per tutti gli articoli che ne hanno una creata dal plugin. Le immagini che hai scelto a mano non vengono toccate. Per un solo articolo usa "Rigenera copertina" sotto il titolo, nella lista degli articoli.</p>
+			<?php submit_button( 'Rigenera tutte le copertine', 'secondary', 'rigenera', false ); ?>
+		</form>
 		<?php if ( $log ) : ?>
 			<h2>Ultime esecuzioni</h2>
 			<table class="widefat striped"><thead><tr><th>Quando</th><th>Esito</th><th>Dettagli</th></tr></thead><tbody>
@@ -3319,9 +3330,12 @@ function portfolio_blog_pagina() {
 
 /* Articoli senza immagine in evidenza (scritti a mano o creati prima della copertina grafica):
  * la copertina si crea da sola alla pubblicazione, oppure per tutti con il pulsante in Blog automatico. */
-function portfolio_blog_copertina_per_post( $post_id ) {
+function portfolio_blog_copertina_per_post( $post_id, $rigenera = false ) {
 	$post = get_post( $post_id );
-	if ( ! $post || 'post' !== $post->post_type || has_post_thumbnail( $post ) ) {
+	if ( ! $post || 'post' !== $post->post_type ) {
+		return false;
+	}
+	if ( has_post_thumbnail( $post ) && ! ( $rigenera && portfolio_copertina_e_grafica( $post ) ) ) {
 		return false;
 	}
 	$tag = wp_get_post_tags( $post->ID, array( 'fields' => 'names' ) );
@@ -3336,6 +3350,78 @@ function portfolio_blog_copertina_per_post( $post_id ) {
 	set_post_thumbnail( $post->ID, $img );
 	return true;
 }
+
+/* La copertina attuale è una grafica creata dal plugin? Le nuove hanno un segno; per quelle create prima
+ * vale il file PNG caricato insieme all'articolo con il nome uguale allo slug (es. titolo-articolo-1.png).
+ * Le immagini scelte a mano o create con Gemini non vengono mai toccate. */
+function portfolio_copertina_e_grafica( $post ) {
+	$img = (int) get_post_thumbnail_id( $post );
+	if ( ! $img ) {
+		return false;
+	}
+	if ( get_post_meta( $img, '_portfolio_copertina_grafica', true ) ) {
+		return true;
+	}
+	$att = get_post( $img );
+	if ( ! $att || 'image/png' !== $att->post_mime_type || (int) $att->post_parent !== (int) $post->ID ) {
+		return false;
+	}
+	$slug = $post->post_name ?: sanitize_title( $post->post_title );
+	return (bool) preg_match( '/^' . preg_quote( sanitize_file_name( $slug ), '/' ) . '(-\d+)?\.png$/', wp_basename( (string) get_attached_file( $img ) ) );
+}
+
+// "Rigenera copertina" sotto ogni articolo nella lista, solo se la copertina è una grafica del plugin.
+add_filter( 'post_row_actions', function ( $azioni, $post ) {
+	if ( 'post' === $post->post_type && current_user_can( 'manage_options' ) && portfolio_copertina_e_grafica( $post ) ) {
+		$url = wp_nonce_url( admin_url( 'admin-post.php?action=portfolio_blog_rigenera&post=' . $post->ID ), 'portfolio_blog_rigenera_' . $post->ID );
+		$azioni['portfolio_rigenera'] = '<a href="' . esc_url( $url ) . '">Rigenera copertina</a>';
+	}
+	return $azioni;
+}, 10, 2 );
+
+add_action( 'admin_post_portfolio_blog_rigenera', function () {
+	$id = absint( $_GET['post'] ?? 0 );
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_die( 'Permesso negato.' );
+	}
+	check_admin_referer( 'portfolio_blog_rigenera_' . $id );
+	$r = portfolio_blog_copertina_per_post( $id, true );
+	if ( true === $r ) {
+		if ( 'publish' === get_post_status( $id ) ) {
+			portfolio_rebuild_later();
+		}
+		portfolio_blog_log( 'ok', 'Copertina rigenerata.', $id );
+	} elseif ( is_wp_error( $r ) ) {
+		portfolio_blog_log( 'errore', 'Copertina non rigenerata: ' . $r->get_error_message(), $id );
+	}
+	wp_safe_redirect( wp_get_referer() ?: admin_url( 'edit.php' ) );
+	exit;
+} );
+
+add_action( 'admin_post_portfolio_blog_rigenera_tutte', function () {
+	if ( ! current_user_can( 'manage_options' ) ) {
+		wp_die( 'Permesso negato.' );
+	}
+	check_admin_referer( 'portfolio_blog_rigenera_tutte' );
+	@set_time_limit( 300 );
+	$fatti  = 0;
+	$errore = '';
+	foreach ( get_posts( array( 'post_type' => 'post', 'post_status' => array( 'publish', 'draft', 'pending', 'future' ), 'numberposts' => 100, 'meta_query' => array( array( 'key' => '_thumbnail_id', 'compare' => 'EXISTS' ) ) ) ) as $p ) {
+		$r = portfolio_blog_copertina_per_post( $p->ID, true );
+		if ( true === $r ) {
+			$fatti++;
+		} elseif ( is_wp_error( $r ) ) {
+			$errore = $r->get_error_message();
+			break;
+		}
+	}
+	portfolio_blog_log( $errore ? 'errore' : 'ok', 'Copertine rigenerate: ' . $fatti . '.' . ( $errore ? ' ' . $errore : '' ) );
+	if ( $fatti ) {
+		portfolio_rebuild_later();
+	}
+	wp_safe_redirect( admin_url( 'edit.php?page=portfolio-blog&esito=rigenerate' ) );
+	exit;
+} );
 
 // wp_after_insert_post: dopo che l'editor ha salvato anche l'immagine in evidenza scelta (o nessuna).
 add_action( 'wp_after_insert_post', function ( $post_id, $post ) {
