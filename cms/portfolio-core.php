@@ -2,7 +2,7 @@
 /**
  * Plugin Name: Portfolio Core
  * Description: WordPress headless per il portfolio Astro: Progetti, Servizi, Pagine servizi, contenuti della Home, campi, REST API, redirect del front-end, rebuild su GitHub e form contatti.
- * Version:     1.23.0
+ * Version:     1.23.1
  *
  * Va in wp-content/mu-plugins/. Configurazione in wp-config.php (nessun dominio scritto qui):
  *
@@ -2709,7 +2709,7 @@ function portfolio_blog_testo( $argomento ) {
 	$prompt .= "- tag: da 2 a 5, brevi.\n";
 	$prompt .= "- prompt_immagine: descrizione in inglese di un'immagine di copertina che rappresenti il tema in modo visivo e metaforico, senza testo, scritte, loghi o persone riconoscibili.\n";
 	$prompt .= "- alt_immagine: testo alternativo in italiano, massimo 120 caratteri.\n";
-	$prompt .= "- post_social: testo per condividere l'articolo su LinkedIn, scritto in prima persona da un web developer professionista. 500-900 caratteri, tono professionale ma umano, niente toni da venditore. Struttura: una prima riga che aggancia (una domanda o un'osservazione dal lavoro con i clienti), 2-3 frasi brevi sul problema e su cosa si impara nell'articolo, una riga finale che invita a leggerlo. Righe brevi separate da una riga vuota, al massimo 1 emoji o nessuna. NON mettere il link (lo aggiunge il sistema). Chiudi con 3-5 hashtag pertinenti in CamelCase su una riga. Non usare parentesi tonde o quadre, graffe, asterischi, trattini bassi, chiocciole o simboli < >.\n";
+	$prompt .= "- post_social: testo per condividere l'articolo su LinkedIn, scritto in prima persona da un web developer professionista. 500-900 caratteri, tono professionale ma umano, niente toni da venditore. Struttura: una prima riga che aggancia (una domanda o un'osservazione dal lavoro con i clienti), 2-3 frasi brevi sul problema e su cosa si impara nell'articolo, una riga finale che invita a leggerlo. Righe brevi separate da una riga vuota, al massimo 1 emoji o nessuna. NON mettere il link (lo aggiunge il sistema). Chiudi con 3-5 hashtag pertinenti in CamelCase su una riga. Non usare parentesi tonde o quadre, graffe, asterischi, trattini bassi, chiocciole o simboli < >. Accenti e apostrofi invece vanno usati normalmente, in italiano corretto: è, à, perché, qualità, un'attività, l'attenzione.\n";
 
 	$schema = array(
 		'type'       => 'OBJECT',
