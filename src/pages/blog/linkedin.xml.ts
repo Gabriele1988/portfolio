@@ -36,7 +36,11 @@ export const GET: APIRoute = async ({ site }) => {
     .slice(0, 20)
     .map((a) => {
       const url = `${base}/blog/${a.slug}/`;
-      return `<item><title>${x(a.titolo)}</title><link>${url}</link><guid isPermaLink="true">${url}</guid><pubDate>${new Date(a.data).toUTCString()}</pubDate><description>${x(post(a, url))}</description></item>`;
+      // copertina come allegato: Make la scarica e la usa come immagine dell'anteprima su LinkedIn
+      const img = a.copertina?.src;
+      const tipo = img && /\.png(\?|$)/i.test(img) ? 'image/png' : img && /\.webp(\?|$)/i.test(img) ? 'image/webp' : 'image/jpeg';
+      const allegato = img ? `<enclosure url="${x(img)}" type="${tipo}" length="0" />` : '';
+      return `<item><title>${x(a.titolo)}</title><link>${url}</link><guid isPermaLink="true">${url}</guid><pubDate>${new Date(a.data).toUTCString()}</pubDate><description>${x(post(a, url))}</description>${allegato}</item>`;
     })
     .join('');
   const xml = `<?xml version="1.0" encoding="UTF-8"?><rss version="2.0"><channel><title>${x(`LinkedIn · ${testi.generale.nome}`)}</title><link>${base}/blog/</link><description>Post per LinkedIn degli articoli del blog.</description><language>it</language>${voci}</channel></rss>`;
